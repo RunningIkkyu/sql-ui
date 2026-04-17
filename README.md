@@ -1,5 +1,10 @@
 # sqlui
 
+<img width="500" alt="sql-query-editor" src="https://github.com/user-attachments/assets/cef46304-3e62-4bb3-ba34-548dbc0baad4" />
+
+<img width="500" alt="json-editor" src="https://github.com/user-attachments/assets/53d9a46f-8c0c-4d47-9e37-fa7255baa44c" />
+
+
 A small, free web app for browsing PostgreSQL tables and running SQL queries. It is meant to stay **simple** and **easy to use**—nothing more than a lightweight editor and viewer when you need one.
 
 ## Why this exists
