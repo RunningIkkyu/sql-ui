@@ -31,11 +31,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { EditableTableCell, useCellPopup } from "@/components/cell-popup"
 
 const HISTORY_MAP_KEY = "sqlui-query-history-v2"
 const MAX_HISTORY = 40
@@ -154,6 +154,20 @@ export default function QueryPage() {
         ? Object.keys(result.rows[0])
         : []
 
+  const { selectedCell, setSelectedCell, openCellPopup, CellPopupComponent } =
+    useCellPopup({
+      onSave: async (rowIndex, column, newValue) => {
+        console.log("Update cell:", { rowIndex, column, newValue })
+        return true
+      },
+    })
+
+  const getCellKey = (rowIndex: number, column: string) =>
+    `${rowIndex}-${column}`
+  const selectedKey = selectedCell
+    ? getCellKey(selectedCell.rowIndex, selectedCell.column)
+    : null
+
   const showNoConnection = ready && !databaseUrl
 
   return (
@@ -164,8 +178,8 @@ export default function QueryPage() {
             SQL query
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Runs on the server using your selected connection. Destructive keywords
-            are blocked unless you allow unsafe execution.
+            Runs on the server using your selected connection. Destructive
+            keywords are blocked unless you allow unsafe execution.
           </p>
         </div>
         {activeId ? (
@@ -181,7 +195,7 @@ export default function QueryPage() {
                 <History className="size-4 opacity-70" />
                 Recent history
                 {history.length > 0 ? (
-                  <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+                  <span className="rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground tabular-nums">
                     {history.length}
                   </span>
                 ) : null}
@@ -194,8 +208,8 @@ export default function QueryPage() {
                   Recent history
                 </SheetTitle>
                 <SheetDescription>
-                  Stored locally per connection in your browser. Click a query to
-                  load it into the editor.
+                  Stored locally per connection in your browser. Click a query
+                  to load it into the editor.
                 </SheetDescription>
               </SheetHeader>
               <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
@@ -206,7 +220,7 @@ export default function QueryPage() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        className="h-auto max-w-full flex-1 justify-start whitespace-normal break-all font-mono text-xs"
+                        className="h-auto max-w-full flex-1 justify-start font-mono text-xs break-all whitespace-normal"
                         onClick={() => {
                           setSql(h.sql)
                           setHistoryOpen(false)
@@ -334,9 +348,7 @@ export default function QueryPage() {
                   <TableHeader>
                     <TableRow>
                       {columns.map((c) => (
-                        <TableHead key={c} className="font-mono text-xs">
-                          {c}
-                        </TableHead>
+                        <TableHead key={c}>{c}</TableHead>
                       ))}
                     </TableRow>
                   </TableHeader>
@@ -344,13 +356,27 @@ export default function QueryPage() {
                     {result.rows.map((row, i) => (
                       <TableRow key={i}>
                         {columns.map((c) => (
-                          <TableCell
+                          <EditableTableCell
                             key={c}
-                            className="max-w-[min(24rem,40vw)] truncate font-mono text-xs"
+                            column={c}
+                            rowIndex={i}
+                            cellValue={row[c]}
+                            isSelected={selectedKey === getCellKey(i, c)}
+                            onCellClick={(col, rowIndex, value) => {
+                              void setSelectedCell({
+                                rowIndex,
+                                column: col,
+                                value,
+                              })
+                            }}
+                            onCellDoubleClick={(col, rowIndex, value) => {
+                              openCellPopup({ rowIndex, column: col, value })
+                            }}
+                            className="max-w-[12rem] cursor-default truncate font-mono text-xs"
                             title={String(row[c] ?? "")}
                           >
                             {formatCell(row[c])}
-                          </TableCell>
+                          </EditableTableCell>
                         ))}
                       </TableRow>
                     ))}
@@ -364,6 +390,7 @@ export default function QueryPage() {
           </CardFooter>
         </Card>
       ) : null}
+      <CellPopupComponent />
     </div>
   )
 }

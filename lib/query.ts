@@ -11,8 +11,7 @@ export function getQueryTimeoutMs(): number {
   return Number.isFinite(n) && n > 0 ? n : DEFAULT_QUERY_TIMEOUT_MS
 }
 
-const DANGEROUS_SQL =
-  /\b(DROP|DELETE|UPDATE|ALTER|TRUNCATE)\b/i
+const DANGEROUS_SQL = /\b(DROP|DELETE|UPDATE|ALTER|TRUNCATE)\b/i
 
 const READISH_PREFIX = /^\s*(WITH|SELECT|SHOW|EXPLAIN)\b/i
 
@@ -84,9 +83,7 @@ export function qualifiedTableSql(q: QualifiedTable) {
   return `${quoteIdent(q.schema)}.${quoteIdent(q.table)}`
 }
 
-export async function listTables(
-  databaseUrl: string
-): Promise<
+export async function listTables(databaseUrl: string): Promise<
   {
     schema: string
     name: string
@@ -169,12 +166,23 @@ async function getTablePageClient(
   limit: number,
   offset: number
 ): Promise<Record<string, unknown>[]> {
-  const sql = `SELECT * FROM ${qualifiedTableSql(q)} LIMIT $1 OFFSET $2`
-  const { rows } = await client.query<Record<string, unknown>>(sql, [
-    limit,
-    offset,
-  ])
-  return serializeRows(rows)
+  // Default ordering by id for stable pagination
+  try {
+    const sql = `SELECT * FROM ${qualifiedTableSql(q)} ORDER BY id LIMIT $1 OFFSET $2`
+    const { rows } = await client.query<Record<string, unknown>>(sql, [
+      limit,
+      offset,
+    ])
+    return serializeRows(rows)
+  } catch {
+    // Fallback if table has no id column
+    const sql = `SELECT * FROM ${qualifiedTableSql(q)} LIMIT $1 OFFSET $2`
+    const { rows } = await client.query<Record<string, unknown>>(sql, [
+      limit,
+      offset,
+    ])
+    return serializeRows(rows)
+  }
 }
 
 export async function getTableViewerData(

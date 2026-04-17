@@ -26,7 +26,26 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table"
+import { EditableTableCell } from "@/components/cell-popup"
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog"
+import { Trash } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { useCellPopup } from "@/components/cell-popup"
 
 type Column = {
   name: string
@@ -65,6 +84,108 @@ export default function TableViewerPage() {
   const [loading, setLoading] = React.useState(true)
   const [filter, setFilter] = React.useState("")
 
+  const columnNames = React.useMemo(() => {
+    if (data?.columns?.length) return data.columns.map((c) => c.name)
+    const first = data?.rows?.[0]
+    if (!first) return []
+    return Object.keys(first)
+  }, [data])
+
+  const [updateError, setUpdateError] = React.useState<{
+    message: string
+    sql: string
+  } | null>(null)
+  const loadRef = React.useRef<() => void>(() => {})
+  const [deleteTarget, setDeleteTarget] = React.useState<null | {
+    row: Record<string, unknown>
+  }>(null)
+
+  async function handleCellUpdate(
+    rowIndex: number,
+    column: string,
+    newValue: unknown
+  ): Promise<boolean> {
+    if (!databaseUrl || !data) return false
+    const rowData = data.rows[rowIndex]
+    if (!rowData) return false
+
+    try {
+      setUpdateError(null)
+      const res = await fetch("/api/cell", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          databaseUrl,
+          table: decoded,
+          column,
+          value: newValue,
+          rowData,
+        }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        setUpdateError({
+          message: json.error ?? "Failed to update cell",
+          sql: json.sql ?? "",
+        })
+        return false
+      }
+      loadRef.current()
+      return true
+    } catch (e) {
+      setUpdateError({
+        message: e instanceof Error ? e.message : "Failed to update cell",
+        sql: "",
+      })
+      return false
+    }
+  }
+
+  async function handleDeleteRow(row: Record<string, unknown>) {
+    if (!databaseUrl) return
+    // optimistic UI
+    const prev = data
+    if (data) {
+      const nextRows = data.rows.filter((r) => r !== row)
+      setData({
+        ...data,
+        rows: nextRows,
+        totalRows: Math.max(0, data.totalRows - 1),
+      })
+    }
+    try {
+      const res = await fetch("/api/row", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ databaseUrl, table: decoded, rowData: row }),
+      })
+      const json = await res.json()
+      if (!res.ok) {
+        if (prev) setData(prev)
+        setUpdateError({
+          message: json.error ?? "Delete failed",
+          sql: json.sql ?? "",
+        })
+        return
+      }
+      loadRef.current()
+    } catch {
+      if (prev) setData(prev)
+      setUpdateError({ message: "Delete failed", sql: "" })
+    }
+  }
+
+  const { selectedCell, setSelectedCell, openCellPopup, CellPopupComponent } =
+    useCellPopup({
+      onSave: handleCellUpdate,
+    })
+
+  const getCellKey = (rowIndex: number, column: string) =>
+    `${rowIndex}-${column}`
+  const selectedKey = selectedCell
+    ? getCellKey(selectedCell.rowIndex, selectedCell.column)
+    : null
+
   React.useEffect(() => {
     if (!decoded || !ready) return
     if (!databaseUrl) {
@@ -102,18 +223,12 @@ export default function TableViewerPage() {
         if (!cancelled) setLoading(false)
       }
     }
+    loadRef.current = load
     void load()
     return () => {
       cancelled = true
     }
   }, [decoded, offset, databaseUrl, ready])
-
-  const columnNames = React.useMemo(() => {
-    if (data?.columns?.length) return data.columns.map((c) => c.name)
-    const first = data?.rows?.[0]
-    if (!first) return []
-    return Object.keys(first)
-  }, [data])
 
   const filteredRows = React.useMemo(() => {
     const rows = data?.rows ?? []
@@ -172,6 +287,20 @@ export default function TableViewerPage() {
         <Alert variant="destructive">
           <AlertTitle>Error</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {updateError ? (
+        <Alert variant="destructive">
+          <AlertTitle>Update failed</AlertTitle>
+          <AlertDescription className="space-y-2">
+            <div>{updateError.message}</div>
+            {updateError.sql && (
+              <div className="rounded bg-destructive/10 p-2 font-mono text-xs break-all">
+                {updateError.sql}
+              </div>
+            )}
+          </AlertDescription>
         </Alert>
       ) : null}
 
@@ -238,25 +367,56 @@ export default function TableViewerPage() {
                     <TableHeader>
                       <TableRow>
                         {columnNames.map((col) => (
-                          <TableHead key={col} className="font-mono text-xs">
-                            {col}
-                          </TableHead>
+                          <TableHead key={col}>{col}</TableHead>
                         ))}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {filteredRows.map((row, i) => (
-                        <TableRow key={i}>
-                          {columnNames.map((col) => (
-                            <TableCell
-                              key={col}
-                              className="max-w-[min(24rem,40vw)] truncate font-mono text-xs"
-                              title={String(row[col] ?? "")}
+                        <ContextMenu key={i}>
+                          <ContextMenuTrigger asChild>
+                            <TableRow>
+                              {columnNames.map((col) => (
+                                <EditableTableCell
+                                  key={col}
+                                  column={col}
+                                  rowIndex={i}
+                                  cellValue={row[col]}
+                                  isSelected={
+                                    selectedKey === getCellKey(i, col)
+                                  }
+                                  onCellClick={(col, rowIndex, value) => {
+                                    void setSelectedCell({
+                                      rowIndex,
+                                      column: col,
+                                      value,
+                                    })
+                                  }}
+                                  onCellDoubleClick={(col, rowIndex, value) => {
+                                    openCellPopup({
+                                      rowIndex,
+                                      column: col,
+                                      value,
+                                    })
+                                  }}
+                                  className="max-w-[12rem] cursor-default truncate font-mono text-xs"
+                                  title={String(row[col] ?? "")}
+                                >
+                                  {formatCell(row[col])}
+                                </EditableTableCell>
+                              ))}
+                            </TableRow>
+                          </ContextMenuTrigger>
+                          <ContextMenuContent>
+                            <ContextMenuItem
+                              className="text-red-600 focus:text-red-600"
+                              onClick={() => setDeleteTarget({ row })}
                             >
-                              {formatCell(row[col])}
-                            </TableCell>
-                          ))}
-                        </TableRow>
+                              <Trash className="mr-2 size-4" />
+                              Delete row
+                            </ContextMenuItem>
+                          </ContextMenuContent>
+                        </ContextMenu>
                       ))}
                     </TableBody>
                   </Table>
@@ -345,6 +505,35 @@ export default function TableViewerPage() {
           </Card>
         </TabsContent>
       </Tabs>
+      <CellPopupComponent />
+
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={() => setDeleteTarget(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete row?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-red-600 hover:bg-red-700"
+              onClick={() => {
+                if (deleteTarget) {
+                  handleDeleteRow(deleteTarget.row)
+                  setDeleteTarget(null)
+                }
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
